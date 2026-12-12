@@ -101,7 +101,7 @@
       document.getElementById("record").hidden = false;
 
       var p = data.patient;
-      data.requests = data.requests.filter(function (r) { return r.status === "active"; });
+data.requests = data.requests.filter(function (r) { return r.status === "active"; });
 data.allergies = data.allergies.filter(function (a) {
   var c = a.clinicalStatus && a.clinicalStatus.coding && a.clinicalStatus.coding[0];
   return !c || c.code === "active";
@@ -171,7 +171,7 @@ data.allergies = data.allergies.filter(function (a) {
       return (ref && ref.display) || "Prescriber not recorded";
     }
 
-    function dosage(req) {
+   function dosage(req) {
   var d = (req.dosageInstruction || [])[0];
   if (!d) return "Instructions not recorded";
   if (d.text) return d.text;
@@ -187,6 +187,7 @@ data.allergies = data.allergies.filter(function (a) {
   if (d.patientInstruction) parts.push(d.patientInstruction);
   return parts.join(", ") || "Instructions not recorded";
 }
+ 
     // ---- Shared helpers ----
     function codeText(codeable) {
       if (!codeable) return "";
