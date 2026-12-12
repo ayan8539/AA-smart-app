@@ -189,6 +189,11 @@ data.allergies = data.allergies.filter(function (a) {
 }
  
     // ---- Shared helpers ----
+    function medLine(req, included) {
+  return medName(req, included) + " – " + dosage(req) +
+    " (" + prescriber(req, included) + ")" +
+    (req.authoredOn ? ", written " + req.authoredOn.slice(0, 10) : "");
+}
     function allergyLine(a) {
   var rx = (a.reaction || [])[0] || {};
   var manifest = codeText((rx.manifestation || [])[0]);
