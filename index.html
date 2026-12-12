@@ -189,6 +189,13 @@ data.allergies = data.allergies.filter(function (a) {
 }
  
     // ---- Shared helpers ----
+    function allergyLine(a) {
+  var rx = (a.reaction || [])[0] || {};
+  var manifest = codeText((rx.manifestation || [])[0]);
+  return codeText(a.code) +
+    (manifest ? " – " + manifest : "") +
+    (rx.severity ? " (" + rx.severity + ")" : "");
+}
     function codeText(codeable) {
       if (!codeable) return "";
       if (codeable.text) return codeable.text;
