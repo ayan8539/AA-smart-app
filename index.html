@@ -77,11 +77,11 @@
       return Promise.all([
         client.patient.read(),
         attempt(client.request(
-          "MedicationRequest?patient=" + id + "&status=active" +
+         "MedicationRequest?patient=" + id +
           "&_include=MedicationRequest:requester" +
           "&_include=MedicationRequest:medication", opts)),
         attempt(client.request(
-          "AllergyIntolerance?patient=" + id + "&clinical-status=active", opts))
+         "AllergyIntolerance?patient=" + id, opts))
       ]).then(function (r) {
         var all = r[1].items;
         return {
