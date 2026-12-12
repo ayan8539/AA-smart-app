@@ -101,6 +101,11 @@
       document.getElementById("record").hidden = false;
 
       var p = data.patient;
+      data.requests = data.requests.filter(function (r) { return r.status === "active"; });
+data.allergies = data.allergies.filter(function (a) {
+  var c = a.clinicalStatus && a.clinicalStatus.coding && a.clinicalStatus.coding[0];
+  return !c || c.code === "active";
+});
       document.getElementById("identity").textContent =
         formatName(p) + " · Born " + (p.birthDate || "not recorded");
 
@@ -167,25 +172,21 @@
     }
 
     function dosage(req) {
-      var d = (req.dosageInstruction || [])[0];
-      return (d && d.text) || "Instructions not recorded";
-    }
-
-    function medLine(req, included) {
-      return medName(req, included) + " – " + dosage(req) +
-        " (" + prescriber(req, included) + ")" +
-        (req.authoredOn ? ", written " + req.authoredOn.slice(0, 10) : "");
-    }
-
-    // ---- Allergy helper ----
-    function allergyLine(a) {
-      var rx = (a.reaction || [])[0] || {};
-      var manifest = codeText((rx.manifestation || [])[0]);
-      return codeText(a.code) +
-        (manifest ? " – " + manifest : "") +
-        (rx.severity ? " (" + rx.severity + ")" : "");
-    }
-
+  var d = (req.dosageInstruction || [])[0];
+  if (!d) return "Instructions not recorded";
+  if (d.text) return d.text;
+  var parts = [];
+  var dose = (d.doseAndRate || [])[0];
+  var q = dose && dose.doseQuantity;
+  if (q && q.value != null) parts.push(q.value + (q.unit ? " " + q.unit : ""));
+  var t = d.timing && d.timing.repeat;
+  if (t && t.frequency) {
+    parts.push(t.frequency + "x per " + (t.period && t.period !== 1 ? t.period + " " : "") + (t.periodUnit || "period"));
+  }
+  if (d.asNeededBoolean) parts.push("as needed");
+  if (d.patientInstruction) parts.push(d.patientInstruction);
+  return parts.join(", ") || "Instructions not recorded";
+}
     // ---- Shared helpers ----
     function codeText(codeable) {
       if (!codeable) return "";
