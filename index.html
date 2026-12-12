@@ -102,10 +102,7 @@
 
       var p = data.patient;
 data.requests = data.requests.filter(function (r) { return r.status === "active"; });
-data.allergies = data.allergies.filter(function (a) {
-  var c = a.clinicalStatus && a.clinicalStatus.coding && a.clinicalStatus.coding[0];
-  return !c || c.code === "active";
-});
+
       document.getElementById("identity").textContent =
         formatName(p) + " · Born " + (p.birthDate || "not recorded");
 
