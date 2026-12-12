@@ -171,7 +171,7 @@ data.allergies = data.allergies.filter(function (a) {
       return (ref && ref.display) || "Prescriber not recorded";
     }
 
-   function dosage(req) {
+  function dosage(req) {
   var d = (req.dosageInstruction || [])[0];
   if (!d) return "Instructions not recorded";
   if (d.text) return d.text;
