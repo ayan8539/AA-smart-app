@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MedCheck</title>
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
   <style>
     body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 40rem; line-height: 1.45; padding: 0 1rem; }
     section { margin-top: 1.5rem; }
@@ -38,7 +39,11 @@
 
       <h2>Allergies</h2>
       <ul id="allergies"></ul>
-
+    <h2>SMART Health Link</h2>
+<p>Shares name, birth date, medications and allergies. Anyone with the code can open it. Sample data only.</p>
+<p><button id="share" type="button">Create health link</button></p>
+<p id="share-status"></p>
+<div id="qr"></div>
       <p><a href="./" id="sign-out">Sign out</a></p>
     </section>
 
@@ -101,6 +106,7 @@
       document.getElementById("record").hidden = false;
 
       var p = data.patient;
+      summary = data;
 data.requests = data.requests.filter(function (r) { return r.status === "active"; });
 data.allergies = data.allergies.filter(function (a) {
   var c = a.clinicalStatus && a.clinicalStatus.coding && a.clinicalStatus.coding[0];
@@ -139,7 +145,70 @@ data.allergies = data.allergies.filter(function (a) {
         list.appendChild(row);
       });
     }
+var summary;
+document.getElementById("share").addEventListener("click", function () {
+  var status = document.getElementById("share-status");
+  if (!summary.medsOk || !summary.allergiesOk) {
+    status.textContent = "Some information did not load, so no link was made.";
+    return;
+  }
+  status.textContent = "Creating link…";
+  createHealthLink(summary).then(function () {
+    status.textContent = "Scan this code.";
+  }).catch(function (e) {
+    status.textContent = "Could not create the link: " + e.message;
+  });
+});
 
+async function createHealthLink(data) {
+  var jose = await import("https://cdn.jsdelivr.net/npm/jose@4.15.5/+esm");
+  function entry(r) { return { fullUrl: "urn:uuid:" + r.id, resource: r }; }
+  function loinc(code) { return { coding: [{ system: "http://loinc.org", code: code }] }; }
+  function section(title, code, list) {
+    var s = { title: title, code: loinc(code) };
+    if (list.length) s.entry = list.map(function (r) { return { reference: entry(r).fullUrl }; });
+    else s.emptyReason = { text: "No information available" };
+    return s;
+  }
+  var composition = {
+    resourceType: "Composition", id: crypto.randomUUID(), status: "final",
+    type: loinc("60591-5"), title: "MedCheck patient summary",
+    subject: { reference: entry(data.patient).fullUrl },
+    date: new Date().toISOString(), author: [{ display: "MedCheck" }],
+    section: [
+      section("Medications", "10160-0", data.requests),
+      section("Allergies", "48765-2", data.allergies),
+      section("Problems", "11450-4", [])
+    ]
+  };
+  var bundle = {
+    resourceType: "Bundle", type: "document", timestamp: new Date().toISOString(),
+    entry: [composition, data.patient].concat(data.requests, data.allergies, data.included).map(entry)
+  };
+  function b64(v) {
+    var bytes = typeof v === "string" ? new TextEncoder().encode(v) : v;
+    return btoa(String.fromCharCode.apply(null, bytes)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+  }
+  var key = crypto.getRandomValues(new Uint8Array(32));
+  var file = await new jose.CompactEncrypt(new TextEncoder().encode(JSON.stringify(bundle)))
+    .setProtectedHeader({ alg: "dir", enc: "A256GCM", cty: "application/fhir+json" })
+    .encrypt(key);
+  var api = "https://api.vaxx.link/api/shl";
+  var made = await fetch(api, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+  if (!made.ok) throw new Error("server error " + made.status);
+  var shl = await made.json();
+  var sent = await fetch(api + "/" + shl.id + "/file", {
+    method: "POST",
+    headers: { "content-type": "application/fhir+json", authorization: "Bearer " + shl.managementToken },
+    body: file
+  });
+  if (!sent.ok) throw new Error("upload error " + sent.status);
+  var link = "shlink:/" + b64(JSON.stringify({ url: api + "/" + shl.id, key: b64(key), label: "MedCheck summary" }));
+  var qr = document.getElementById("qr");
+  qr.textContent = "";
+  new QRCode(qr, { text: "https://viewer.tcpdev.org/shlink.html#" + link,
+    width: 240, height: 240, correctLevel: QRCode.CorrectLevel.L });
+}
     // ---- Medication helpers ----
     function byRef(included, ref) {
       if (!ref) return null;
