@@ -1,31 +1,54 @@
-# SMART Patient App
+# MedCheck
 
-A patient-facing SMART on FHIR app for GitHub Pages. The patient signs in against the SMART Health IT R4 sandbox. The app builds an International Patient Summary from that record and can create a SMART Health Link for it.
+## Launch
+1. Open https://ayan8539.github.io/AA-smart-app/launch.html
+2. If a sign-in button appears, click it.
+3. In the SMART Health IT R4 sandbox, choose a sample patient.
+4. You should see name, birth date, active medications and allergies.
+5. Optional: click "Create health link" to show a QR code.
 
-## Files
+This is a standalone patient launch. No settings need to be entered.
 
-| File | Purpose |
-| --- | --- |
-| `index.html` | App home and OAuth redirect target. Shows an International Patient Summary and can create a SMART Health Link. |
-| `launch.html` | Patient standalone launch. Calls `FHIR.oauth2.authorize()`. |
-| `health.html` | Static hosting smoke check. |
-| `.nojekyll` | Serves the files as-is on GitHub Pages. |
-| `README.md` | Publishing instructions and how to sign in. |
+## Requirement 1: Purpose
+MedCheck helps caregivers check a family member's medications,
+prescribers and allergies in one view. Beyond the starter app, it adds
+this medication view and a QR code for sharing.
 
-## Publish and verify
+## Requirement 2: FHIR data
+- Patient: name and birth date.
+- MedicationRequest: active prescriptions, with the prescriber
+  (Practitioner) and Medication included through _include.
+- AllergyIntolerance: substance, reaction and severity.
+All searches use the signed-in patient's ID.
 
-1. Put these files, including `.nojekyll`, at the root of a GitHub project repository and push them to `main`.
-2. In **Settings → Pages → Build and deployment**, select **Deploy from a branch**, then **main** and **/(root)**. Save.
-3. After deployment, open `launch.html` and sign in as a patient. The app opens `index.html` and shows the summary sections. **Create health link** encrypts the summary, hosts it on the public [SHL demo API](https://api.vaxx.link), and shows a QR code you can scan right away.
+## Requirement 3: SMART workflow and settings
+- Launch type: standalone patient launch, started by launch.html.
+- Server (iss): SMART Health IT R4 sandbox, set in launch.html. The
+  fhirclient library discovers the authorization settings from it.
+- Client ID: my_web_app. It identifies the app and is not a secret.
+- Scopes: launch/patient (choose a patient), openid and fhirUser
+  (identify the user), and read access to Patient, MedicationRequest,
+  AllergyIntolerance, Practitioner and Medication. The server may
+  grant fewer than requested.
+- Redirect URI: index.html, where the browser returns. It must match
+  what is registered, on servers that require registration.
+- FHIR.oauth2.authorize() sends the browser to sign in. It returns
+  with a code, and FHIR.oauth2.ready() exchanges the code for an
+  access token that is sent with FHIR requests.
 
-| Page | Default GitHub Pages URL |
-| --- | --- |
-| App, after sign-in | `https://<owner>.github.io/<repo>/` |
-| Health check | `https://<owner>.github.io/<repo>/health.html` |
-| Patient sign-in | `https://<owner>.github.io/<repo>/launch.html` |
+## Requirement 4: Understandable information
+The medication list shows prescriptions, not doses taken. Failed
+requests show "Could not load". "None recorded" means nothing was
+returned, NOT that the patient has no allergies.
 
-These URLs assume a project site with the default domain. A repository named `<owner>.github.io` publishes at `https://<owner>.github.io/`, with the file paths directly under that root. [GitHub Pages setup](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+## Requirement 5: Responsible development
+Synthetic data only. No client secret, password or token is in the
+repository. Limitations: no caregiver (proxy) sign-in, and allergy
+display is untested with a patient who has allergies.
 
-## Patient sign-in
-
-`launch.html` starts a standalone launch at the [SMART Health IT R4 sandbox](https://launch.smarthealthit.org/). The scope includes `patient/Patient.read` plus the summary resources (AllergyIntolerance, Condition, MedicationRequest, Immunization, Observation). The sandbox does not implement `Patient/$summary`, so `index.html` assembles the [International Patient Summary](https://hl7.org/fhir/uv/ips/) in the browser. **Create health link** encrypts that document and hosts it on the public [SHL demo API](https://api.vaxx.link), then builds a [SMART Health Link](https://hl7.org/fhir/uv/smart-health-cards-and-links/links-specification.html) you can scan in the [viewer](https://viewer.tcpdev.org/). [HL7 SMART App Launch](https://hl7.org/fhir/smart-app-launch/app-launch.html)
+## Requirement 6: Kill the Clipboard
+"Create health link" encrypts a summary of medications and allergies,
+hosts it on a public demo server and shows a QR code, so patients do
+not have to rewrite this information. Anyone with the code can open
+it. No passcode or expiry is set, and the summary has not been
+validated against the IPS standard.
