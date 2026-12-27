@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MedCheck</title>
+<style>
+  :root { --bg:#eef0fc; --ink:#211b4e; --label:#c3b5f7; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:20px; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,sans-serif; }
+  .wrap { max-width:900px; margin:auto; }
+  header { background:var(--label); border:2px solid var(--ink); border-radius:18px; padding:20px 24px; }
+  header h1 { margin:0; font-size:2rem; }
+  #patient { margin:4px 0 0; font-size:1.15rem; font-weight:600; }
+  .grid { display:grid; gap:18px; margin-top:18px; grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr)); }
+  .box { background:#fff; border:2px solid var(--ink); border-radius:18px; overflow:hidden; align-self:start; }
+  .box h2 { margin:0; padding:12px 18px; font-size:1.05rem; background:var(--tab); border-bottom:2px dashed var(--ink); }
+  .box ul { list-style:none; margin:0; padding:4px 18px 8px; max-height:360px; overflow:auto; }
+  .box li { padding:10px 0; border-bottom:1px solid #dcdaf0; }
+  .box li:last-child { border:0; }
+  .note { margin:0; padding:0 18px 14px; font-size:.85rem; color:#544f77; }
+  .wide { grid-column:1/-1; }
+  footer { margin:18px 0; }
+  a { color:var(--ink); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>MedCheck</h1>
+    <p id="patient">Loading patient…</p>
+  </header>
+  <div class="grid">
+    <section class="box wide" style="--tab:#b9d4fb"><h2>Active medications</h2><ul id="meds"><li>Loading…</li></ul>
+      <p class="note">This list shows prescriptions, not whether doses were taken.</p></section>
+    <section class="box" style="--tab:#e3ccf7"><h2>Allergies</h2><ul id="allergies"><li>Loading…</li></ul></section>
+    <section class="box" style="--tab:#cfd0fa"><h2>Conditions</h2><ul id="conditions"><li>Loading…</li></ul></section>
+    <section class="box" style="--tab:#c4e6fa"><h2>Immunizations</h2><ul id="shots"><li>Loading…</li></ul></section>
+    <section class="box" style="--tab:#d9c9f9"><h2>Recent lab results</h2><ul id="labs"><li>Loading…</li></ul>
+      <p class="note">Up to 10 recent results. Ask your care team what they mean.</p></section>
+  </div>
+  <footer><a href="launch.html" id="signout">Sign out</a></footer>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const text = c => c?.text || c?.coding?.[0]?.display || "Name not recorded";
+const day = d => d ? d.slice(0, 10) : "date not recorded";
+const fullName = n => [...(n?.given ?? []), n?.family].filter(Boolean).join(" ");
+const code = c => c?.coding?.[0]?.code;
+const current = r => code(r.verificationStatus) !== "entered-in-error"
+  && !["inactive", "resolved", "remission"].includes(code(r.clinicalStatus));
+
+function show(id, lines) {
+  $(id).replaceChildren(...lines.map(line => {
+    const li = document.createElement("li");
+    li.textContent = line;
+    return li;
+  }));
+}
+
+function medLine(m) {
+  const dose = m.dosageInstruction?.map(d => d.text).filter(Boolean).join("; ") || "Instructions not recorded";
+  const who = fullName(m.requester?.name?.[0]) || m.requester?.display || "prescriber not recorded";
+  return `${text(m.medicationCodeableConcept || m.medicationReference?.code)}. ${dose}. Prescribed by ${who}, ${day(m.authoredOn)}.`;
+}
+
+function allergyLine(a) {
+  const reactions = (a.reaction ?? []).map(r =>
+    `${r.manifestation?.map(text).join(", ") || "reaction not recorded"} (${r.severity || "severity not recorded"})`);
+  return `${text(a.code)}: ${reactions.join("; ") || "reaction not recorded"}`;
+}
+
+function labLine(o) {
+  const q = o.valueQuantity;
+  const value = q ? `${Math.round(q.value * 100) / 100} ${q.unit ?? ""}`
+    : o.valueString || o.valueCodeableConcept?.text || "value not available";
+  return `${text(o.code)}: ${value} (${day(o.effectiveDateTime)})`;
+}
+
+$("signout").addEventListener("click", () => sessionStorage.clear());
+
+FHIR.oauth2.ready().then(client => {
+  client.patient.read()
+    .then(p => $("patient").textContent = `${fullName(p.name?.[0]) || "Name not recorded"}, born ${p.birthDate ?? "date not recorded"}`)
+    .catch(() => $("patient").textContent = "Patient details could not be loaded.");
+
+  function load(id, type, query, toLine, empty, keep = () => true, extra = {}) {
+    client.patient.request(query, { pageLimit: 0, flat: true, ...extra })
+      .then(list => {
+        const rows = list.filter(r => r.resourceType === type && keep(r)).map(toLine);
+        show(id, rows.length ? rows : [empty]);
+      })
+      .catch(() => show(id, ["This information could not be loaded. Sign out and try again."]));
+  }
+
+  load("meds", "MedicationRequest", "MedicationRequest?status=active", medLine,
+    "No active prescriptions found in this record.", undefined,
+    { graph: true, resolveReferences: ["requester", "medicationReference"] });
+  load("allergies", "AllergyIntolerance", "AllergyIntolerance", allergyLine,
+    "No allergy information found. This does not mean there are no allergies.", current);
+  load("conditions", "Condition", "Condition", c => `${text(c.code)} (since ${day(c.onsetDateTime)})`,
+    "No current conditions found in this record.", current);
+  load("shots", "Immunization", "Immunization", i => `${text(i.vaccineCode)} (${day(i.occurrenceDateTime)})`,
+    "No immunizations found in this record.", i => i.status === "completed");
+  load("labs", "Observation", "Observation?category=laboratory&_sort=-date&_count=10", labLine,
+    "No lab results found in this record.", undefined, { pageLimit: 1 });
+}).catch(() => {
+  $("patient").textContent = "You are not signed in. Use Sign out, then sign in again.";
+  ["meds", "allergies", "conditions", "shots", "labs"].forEach(id => show(id, ["Not loaded."]));
+});
+</script>
+</body>
+</html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in | MedCheck</title>
+<style>
+  :root { --bg:#eef0fc; --card:#fff; --ink:#211b4e; --soft:#544f77; --accent:#4b3fc4; --label:#c3b5f7; }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; display:grid; place-items:center; padding:20px;
+         background:var(--bg); color:var(--ink); font:17px/1.55 system-ui, sans-serif; }
+  main { width:100%; max-width:420px; background:var(--card); border-radius:18px; overflow:hidden;
+         border:2px solid var(--ink); }
+  header { background:var(--label); padding:26px 28px; border-bottom:2px dashed var(--ink); }
+  h1 { margin:0; font-size:2.2rem; letter-spacing:-.02em; }
+  header p { margin:4px 0 0; }
+  section { padding:24px 28px 28px; }
+  ul { padding-left:20px; margin:0 0 22px; }
+  button { width:100%; padding:14px; font:inherit; font-weight:700; color:#fff; background:var(--accent);
+           border:0; border-radius:10px; cursor:pointer; }
+  button:hover { background:var(--ink); }
+  button:focus-visible { outline:3px solid var(--label); outline-offset:2px; }
+  button:disabled { opacity:.6; cursor:wait; }
+  small { display:block; margin-top:16px; color:var(--soft); }
+  #error { color:#a1260d; margin:12px 0 0; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>MedCheck</h1>
+    <p>Your health summary in one place.</p>
+  </header>
+  <section>
+    <ul>
+      <li>Current medications and who prescribed them</li>
+      <li>Allergies and reactions</li>
+      <li>Conditions, immunizations and results</li>
+    </ul>
+    <button id="signin" type="button">Sign in to the patient sandbox</button>
+    <p id="error" role="alert"></p>
+    <small>Class prototype. Uses sample patient data only.</small>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
+<script>
+  // Standalone patient launch (the 3) against the SMART Health IT R4 sandbox.
+  var launchOptions = [3, "", "", "AUTO", 0, 0, 0, "", "", "", "", "", "", "", 0, 1, ""];
+  var sandboxIss = "https://launch.smarthealthit.org/v/r4/sim/"
+    + btoa(JSON.stringify(launchOptions)).replace(/=+$/g, "").replace(/\+/g, "-").replace(/\//g, "_")
+    + "/fhir";
+
+  var button = document.getElementById("signin");
+
+  function signIn() {
+    button.disabled = true;
+    button.textContent = "Opening sign-in…";
+    FHIR.oauth2.authorize({
+      clientId: "my_web_app",
+      scope: "launch/patient openid fhirUser patient/Patient.read patient/MedicationRequest.read patient/AllergyIntolerance.read patient/Practitioner.read patient/Medication.read patient/Condition.read patient/Immunization.read patient/Observation.read",
+      redirectUri: "index.html",
+      iss: sandboxIss
+    }).catch(function (error) {
+      button.disabled = false;
+      button.textContent = "Try signing in again";
+      document.getElementById("error").textContent = "Could not start sign-in: " + (error.message || error);
+    });
+  }
+
+  button.addEventListener("click", signIn);
+
+  // If a launcher supplies its own server, start right away.
+  if (new URLSearchParams(location.search).has("iss")) signIn();
+</script>
+</body>
+</html>
