@@ -104,6 +104,19 @@
     aside a[aria-current] { background:var(--accent); color:var(--card); box-shadow:none; border-radius:999px; }
     header, .tiles a, #portal ul, #portal dl { border:0; border-radius:20px; box-shadow:0 4px 16px #1f3a5f14; overflow:hidden; }
     @media (max-width:40rem) { aside { border-radius:18px; } }
+    body:not(.in) { background:#eef3f8; color:#14282d; }
+    #signed-out { max-width:22rem; margin:12vh auto; padding:2.5rem 2rem; background:#fff; border-radius:20px; box-shadow:0 8px 30px #1f3a5f1f; text-align:center; }
+    #signed-out h1 { margin:0; color:#1f3a5f; }
+    #signed-out ul { list-style:none; padding:0; margin:1.75rem 0 0; }
+    #signed-out li a { display:block; margin-top:.75rem; padding:.7rem; border-radius:999px; color:#1f5a85; font-weight:700; text-decoration:none; }
+    #signed-out li:first-child a { background:#1f5a85; color:#fff; }
+    @media (max-width:28rem) { #signed-out { margin:1rem; } }
+    #loading { text-align:center; margin-top:30vh; font-size:1.1rem; }
+    footer { margin-top:2.5rem; padding-top:1rem; border-top:1px solid var(--line); color:var(--muted); font-size:.85rem; text-align:center; }
+    main section { scroll-margin-top:100vh; }
+    #med-search { width:100%; font:inherit; padding:.7rem 1.1rem; border:1px solid var(--line); border-radius:999px; background:var(--card); color:var(--ink); }
+    #med-search:focus-visible { outline:3px solid var(--accent); outline-offset:1px; }
+    h3 { font-size:.95rem; margin:1.25rem 0 .5rem; color:var(--accent); }
   </style>
 </head>
 <body>
@@ -115,6 +128,8 @@
       <li><a href="./health.html">Health check</a></li>
     </ul>
   </div>
+
+  <p id="loading" role="status" hidden>Loading your records…</p>
 
   <div id="portal" hidden>
     <div class="top"><strong>MedCheck</strong><span>Patient portal</span></div>
@@ -151,7 +166,8 @@
 
       <section id="meds">
         <h2>Active medications</h2>
-        <ul id="medications"></ul>
+        <input id="med-search" type="search" placeholder="Search medications" aria-label="Search medications">
+        <div id="med-groups"></div>
         <p class="muted">This list shows prescriptions, not whether doses were taken.</p>
       </section>
 
@@ -178,6 +194,7 @@
         <p id="share-status" role="status"></p>
         <div id="qr"></div>
       </section>
+      <footer>Demo app with sample data. Not for medical decisions.</footer>
     </main>
   </div>
 
@@ -190,11 +207,19 @@
 
     function $(id) { return document.getElementById(id); }
 
+    if (cameBackFromAuth) {
+      $("signed-out").hidden = true;
+      $("loading").hidden = false;
+    }
+
     FHIR.oauth2.ready()
       .then(loadData)
       .then(showData)
       .catch(function (error) {
-        if (cameBackFromAuth) showError(error);
+        if (!cameBackFromAuth) return;
+        $("loading").hidden = true;
+        $("signed-out").hidden = false;
+        showError(error);
       });
 
     $("sign-out").addEventListener("click", function (event) {
@@ -256,6 +281,7 @@
     // ---- Show ----
     function showData(data) {
       $("signed-out").hidden = true;
+      $("loading").hidden = true;
       $("portal").hidden = false;
       document.body.classList.add("in");
       summary = data;
@@ -268,7 +294,7 @@
 
       var p = data.patient;
       $("name").textContent = formatName(p);
-      $("born").textContent = "Born " + (p.birthDate || "not recorded");
+      $("born").textContent = "Born " + (niceDate(p.birthDate) || "not recorded");
 
       var team = {};
       data.requests.forEach(function (req) {
@@ -276,11 +302,7 @@
         (team[who] = team[who] || []).push(medName(req, data.included));
       });
 
-      fillList("medications", data.requests, data.medsOk, "Could not load medications.", function (req) {
-        return [medName(req, data.included), dosage(req),
-          "Prescriber: " + prescriber(req, data.included) +
-          (req.authoredOn ? ", written " + req.authoredOn.slice(0, 10) : "")];
-      });
+      renderMeds("");
       ["allergies", "overview-allergies"].forEach(function (id) {
         fillList(id, data.allergies, data.allergiesOk, "Could not load allergies.", allergyLine);
       });
@@ -303,7 +325,7 @@
       var phone = (p.telecom || []).filter(function (t) { return t.system === "phone"; })[0];
       var a = (p.address || [])[0];
       var address = a && (a.text || [].concat(a.line || [], a.city, a.state, a.postalCode).filter(Boolean).join(", "));
-      [["Name", formatName(p)], ["Birth date", p.birthDate], ["Sex on record", p.gender],
+      [["Name", formatName(p)], ["Birth date", niceDate(p.birthDate)], ["Sex on record", p.gender],
        ["Phone", phone && phone.value], ["Address", address]].forEach(function (row) {
         var box = document.createElement("div");
         var dt = document.createElement("dt");
@@ -340,6 +362,40 @@
         list.appendChild(row);
       });
     }
+
+    // ---- Medications, grouped by prescriber ----
+    function renderMeds(query) {
+      var box = $("med-groups");
+      box.textContent = "";
+      var groups = {};
+      summary.requests.filter(function (req) {
+        return medName(req, summary.included).toLowerCase().indexOf(query.trim().toLowerCase()) !== -1;
+      }).forEach(function (req) {
+        var who = prescriber(req, summary.included);
+        (groups[who] = groups[who] || []).push(req);
+      });
+      var names = Object.keys(groups);
+      if (!summary.medsOk || !names.length) {
+        var note = document.createElement("p");
+        note.className = summary.medsOk ? "muted" : "warn";
+        note.textContent = !summary.medsOk ? "Could not load medications."
+          : summary.requests.length ? "No active medications match your search." : "None recorded";
+        box.appendChild(note);
+        return;
+      }
+      names.forEach(function (who, i) {
+        var heading = document.createElement("h3");
+        heading.textContent = who + " (" + groups[who].length + ")";
+        var list = document.createElement("ul");
+        list.id = "group-" + i;
+        box.append(heading, list);
+        fillList(list.id, groups[who], true, "", function (req) {
+          return [medName(req, summary.included), dosage(req),
+            req.authoredOn ? "Written " + niceDate(req.authoredOn) : "Date not recorded"];
+        });
+      });
+    }
+    $("med-search").addEventListener("input", function (e) { renderMeds(e.target.value); });
 
     // ---- Health link ----
     $("share").addEventListener("click", function () {
@@ -474,6 +530,14 @@
       if (codeable.text) return codeable.text;
       var coding = (codeable.coding || [])[0];
       return (coding && (coding.display || coding.code)) || "";
+    }
+
+    // Formats the date part only, so time zones cannot shift the day.
+    function niceDate(iso) {
+      var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || "");
+      if (!m) return iso || "";
+      var months = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+      return months[m[2] - 1] + " " + Number(m[3]) + ", " + m[1];
     }
 
     function cleanName(text) {
