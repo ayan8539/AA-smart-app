@@ -65,6 +65,45 @@
     .tiles a:hover { border-color:var(--accent); }
     #portal #medications, #portal #recent { background:none; border:0; display:grid; gap:.75rem; grid-template-columns:repeat(auto-fill,minmax(17rem,1fr)); }
     #portal #medications li, #portal #recent li { background:var(--card); border:1px solid var(--line); border-left:5px solid var(--accent); border-radius:12px; }
+    :root { --bg:#f7f7f8; --accent:#1f5a85; --line:#e3e3e7; --tint:#fff0cc; }
+    @media (prefers-color-scheme: dark) { :root { --bg:#11161d; --card:#1a222c; --accent:#9cc3ee; --line:#2e3a48; --tint:#3d3014; } }
+    #portal { grid-template-columns:15rem 1fr; grid-template-rows:auto 1fr; }
+    .top { grid-column:1/-1; background:#dbe6f2; color:#14304f; padding:.9rem 1.5rem; display:flex; justify-content:space-between; align-items:center; }
+    .top strong { font-size:1.35rem; }
+    aside { background:var(--card); border-right:1px solid var(--line); padding-top:1rem; }
+    aside a { color:var(--ink); }
+    aside a:hover { background:var(--bg); }
+    aside a[aria-current] { background:#1f5a85; color:#fff; }
+    header { background:var(--card); border:1px solid var(--line); border-left:6px solid #1f5a85; }
+    header p, header #name { color:var(--ink); }
+    #initials { background:#1f5a85; color:#fff; }
+    @media (max-width:40rem) { aside { border-right:0; } }
+    #portal { display:block; }
+    aside { flex-direction:row; align-items:center; gap:.5rem; padding:.5rem 1.5rem; border:0; border-bottom:1px solid var(--line); position:sticky; top:0; z-index:1; }
+    nav { flex-direction:row; overflow-x:auto; flex:1; min-width:0; }
+    #sign-out { margin:0; }
+    body.in { font-size:.95rem; }
+    @media (prefers-color-scheme: light) { body.in { --bg:#f7f7f8; --line:#e3e3e7; --accent:#1f5a85; } }
+    .top { background:#1f3a5f; color:#fff; padding:.7rem 1.5rem; }
+    .top strong { font-size:1.15rem; }
+    aside a[aria-current] { background:none; color:var(--accent); border-radius:0; box-shadow:inset 0 -3px 0 var(--accent); }
+    header { border:1px solid var(--line); border-radius:6px; padding:1rem 1.25rem; }
+    #name { font-size:1.35rem; }
+    #initials { width:2.75rem; height:2.75rem; font-size:1rem; background:#dbe6f2; color:#14304f; }
+    h2, #portal h2 { font-size:1.05rem; margin-top:1.5rem; }
+    #portal ul, #portal dl, .tiles a { border-radius:6px; }
+    .tiles a { border-top:1px solid var(--line); }
+    .tiles b { font-size:1.6rem; color:var(--ink); }
+    #portal #medications, #portal #recent { display:block; background:var(--card); border:1px solid var(--line); }
+    #portal #medications li, #portal #recent li { border:0; border-top:1px solid var(--line); border-radius:0; }
+    #portal #medications li:first-child, #portal #recent li:first-child { border-top:0; }
+    @media (prefers-color-scheme: light) { body.in { --bg:#eef3f8; } }
+    .top { margin:.75rem .75rem 0; border-radius:18px; }
+    aside { margin:.75rem .75rem 0; border:0; border-radius:999px; top:.5rem; box-shadow:0 4px 16px #1f3a5f14; }
+    aside a { border-radius:999px; }
+    aside a[aria-current] { background:var(--accent); color:var(--card); box-shadow:none; border-radius:999px; }
+    header, .tiles a, #portal ul, #portal dl { border:0; border-radius:20px; box-shadow:0 4px 16px #1f3a5f14; overflow:hidden; }
+    @media (max-width:40rem) { aside { border-radius:18px; } }
   </style>
 </head>
 <body>
@@ -78,8 +117,8 @@
   </div>
 
   <div id="portal" hidden>
+    <div class="top"><strong>MedCheck</strong><span>Patient portal</span></div>
     <aside>
-      <strong>MedCheck</strong>
       <nav aria-label="Record sections">
         <a href="#overview">Overview</a>
         <a href="#meds">Medications</a>
@@ -395,7 +434,7 @@
       var ref = req.requester;
       var p = ref && byRef(included, ref.reference);
       if (p && p.name && p.name[0]) return formatName(p);
-      return (ref && ref.display) || "Prescriber not recorded";
+      return cleanName(ref && ref.display) || "Prescriber not recorded";
     }
 
     function dosage(req) {
@@ -431,13 +470,17 @@
       return (coding && (coding.display || coding.code)) || "";
     }
 
+    function cleanName(text) {
+      return (text || "").replace(/\d+/g, "").trim();
+    }
+
     function formatName(resource) {
       var names = Array.isArray(resource.name) ? resource.name : [];
       var name = names.filter(function (n) { return n.use === "official"; })[0] || names[0];
       if (!name) return "Name not recorded";
-      if (name.text) return name.text;
+      if (name.text) return cleanName(name.text);
       var given = Array.isArray(name.given) ? name.given.join(" ") : "";
-      return (given + " " + (name.family || "")).trim() || "Name not recorded";
+      return cleanName(given + " " + (name.family || "")) || "Name not recorded";
     }
 
     function showError(error) {
