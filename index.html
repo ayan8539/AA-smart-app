@@ -431,6 +431,12 @@
     }
 
     function prescriber(req, included) {
+      var who = recordedPrescriber(req, included);
+      if (who === "Prescriber not recorded" || who === "Name not recorded" || /^Dr\.? /.test(who)) return who;
+      return "Dr. " + who;
+    }
+
+    function recordedPrescriber(req, included) {
       var ref = req.requester;
       var p = ref && byRef(included, ref.reference);
       if (p && p.name && p.name[0]) return formatName(p);
